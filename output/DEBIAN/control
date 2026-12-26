@@ -1,0 +1,24 @@
+Package: scc
+Version: scc_VERSION-BUILD_VERSION~griffo
+Architecture: SUPPORTED_ARCHITECTURES
+Maintainer: Dario Griffo <dariogriffo@gmail.com>
+Section: devel
+Priority: optional
+Homepage: https://github.com/boyter/scc
+Conflicts: sc-controller
+Description: very fast code counter with complexity and COCOMO estimates
+ scc (Sloc, Cloc and Code) counts lines of code, blank lines and comments
+ for over 300 languages, and estimates code complexity per file.
+ It is a fast, accurate alternative to cloc, sloccount and tokei, and it
+ respects .gitignore, .ignore and .sccignore files.
+ .
+ It also gives COCOMO and LOCOMO cost estimates, unique lines of code
+ (ULOC) and DRYness, git history reports (hotspots, change coupling,
+ authors and bus factor, timelines), a self-contained HTML report, and
+ output as tabular, wide, JSON, CSV, cloc-yaml, HTML, SQL or OpenMetrics.
+ `scc --mcp` runs it as an MCP server for AI coding agents.
+ .
+ Static binary with no dependencies. The package includes shell
+ completions for bash, fish and zsh. It conflicts with sc-controller (a
+ Steam Controller driver in Debian forky/sid and Ubuntu 26.10), which also
+ installs /usr/bin/scc.

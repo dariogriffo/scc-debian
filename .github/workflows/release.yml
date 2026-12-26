@@ -1,0 +1,144 @@
+name: Build scc for Debian and Ubuntu
+
+on:
+  workflow_dispatch:
+    inputs:
+      scc_version:
+        description: The scc version to package (e.g. 4.1.0).
+        type: string
+        required: true
+      build_version:
+        description: The build (packaging) version.
+        type: string
+        required: true
+      architecture:
+        description: Architecture to build (amd64, arm64, i386, or 'all')
+        type: choice
+        default: 'all'
+        options:
+          - 'all'
+          - 'amd64'
+          - 'arm64'
+          - 'i386'
+
+permissions:
+  contents: write
+
+jobs:
+  build-scc:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout scc-debian
+        uses: actions/checkout@v4
+
+      - name: Validate upstream license permits paid distribution
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./validate_license.sh ${{ inputs.scc_version }}
+
+      - name: Build scc
+        run: ./build_debian.sh ${{ inputs.scc_version }} ${{ inputs.build_version }} ${{ inputs.architecture }}
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: artifact
+          path: scc_*.deb
+
+  # Install and run every package on the oldest and newest suites before
+  # anything is released: arm64 under emulation, i386 as a foreign
+  # architecture in an amd64 container (the binary is static).
+  smoke:
+    name: Smoke test (${{ matrix.arch }}, ${{ matrix.image }})
+    needs: build-scc
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(inputs.architecture == 'all' && '["amd64","arm64","i386"]' || format('["{0}"]', inputs.architecture)) }}
+        image: ['ubuntu:jammy', 'debian:bookworm', 'ubuntu:resolute', 'debian:sid']
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download packages
+        uses: actions/download-artifact@v4
+        with:
+          name: artifact
+          path: debs
+
+      - name: Set up QEMU
+        if: matrix.arch == 'arm64'
+        uses: docker/setup-qemu-action@v3
+
+      - name: Install and run
+        run: |
+          case "${{ matrix.arch }}" in
+            arm64) platform=linux/arm64 ;;
+            *) platform=linux/amd64 ;;
+          esac
+          timeout 900 docker run --rm --platform "$platform" -v "$PWD/debs:/debs:ro" ${{ matrix.image }} bash -euc '
+            export DEBIAN_FRONTEND=noninteractive
+            [ "${{ matrix.arch }}" = i386 ] && dpkg --add-architecture i386
+            apt-get update -qq
+            apt-get install -y -qq git >/dev/null
+            apt-get install -y -qq /debs/scc_*_${{ matrix.arch }}.deb >/dev/null
+            [ "$(dpkg-query -W -f "\${Architecture}" scc)" = "${{ matrix.arch }}" ]
+            scc --version | grep -qx "scc version ${{ inputs.scc_version }}"
+            test -f /usr/share/bash-completion/completions/scc
+            mkdir -p /tmp/p/src && cd /tmp/p
+            printf "package main\n\n// c\nfunc main() {\n\tif true {\n\t}\n}\n" > src/a.go
+            scc --format json | grep -q "\"Name\":\"Go\",\"Bytes\":[0-9]*,\"CodeBytes\":[0-9]*,\"Lines\":7,\"Code\":5,\"Comment\":1,\"Blank\":1,\"Complexity\":1"
+            git init -q && git -c user.email=ci@example.invalid -c user.name=ci add -A
+            git -c user.email=ci@example.invalid -c user.name=ci commit -qm init
+            scc --hotspots | grep -q a.go
+            echo "ok on $(. /etc/os-release; echo $PRETTY_NAME) ${{ matrix.arch }}"'
+
+  build-src:
+    name: Build Source Packages
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout scc-debian
+        uses: actions/checkout@v4
+
+      - name: Install dpkg-dev
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends dpkg-dev devscripts wget ca-certificates
+
+      - name: Build source packages
+        run: ./build_src.sh ${{ inputs.scc_version }} ${{ inputs.build_version }}
+
+      - name: Upload Source Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: source-artifact
+          path: |
+            scc_*.dsc
+            scc_*.orig.tar.gz
+            scc_*.debian.tar.xz
+
+  release-scc:
+    name: Release scc for Debian and Ubuntu
+    if: ${{ !cancelled() && !failure() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    needs: [build-scc, smoke, build-src]
+    steps:
+      - name: Download binary artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: artifact
+
+      - name: Download source artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: source-artifact
+
+      - name: Publish Release
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: false
+          files: |
+            scc_*.deb
+            scc_*.dsc
+            scc_*.orig.tar.gz
+            scc_*.debian.tar.xz
+          name: ${{ inputs.scc_version }}+${{ inputs.build_version }}
+          tag_name: ${{ inputs.scc_version }}+${{ inputs.build_version }}
+          fail_on_unmatched_files: true

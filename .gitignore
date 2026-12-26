@@ -1,0 +1,21 @@
+# .deb Packages
+*.deb
+
+# Source packages
+*.dsc
+*.orig.tar.gz
+*.debian.tar.xz
+*.buildinfo
+*.changes
+
+# Downloaded / extracted upstream release artifacts
+scc-linux-*/
+scc-linux-*.tar.gz
+scc-[0-9]*/
+/completions/
+/usr/
+/DEBIAN/
+/t/
+
+.idea/*
+.DS_Store

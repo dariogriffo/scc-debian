@@ -1,0 +1,16 @@
+scc (FULL_VERSION) stable; urgency=low
+
+  ## 4.1.0 (2026-09-07)
+
+  - Faster counting, fixes for Rust byte literals, PHP and ASP.NET
+    comments, and HEAD resolution in git worktrees.
+
+  ## 4.0.0 (2026-08-24)
+
+  - git history reports (--hotspots, --coupling, --by-author,
+    --timeline), a self-contained HTML report (--report), LOCOMO
+    estimates, cognitive complexity, an MCP server mode (--mcp), and
+    per-user and per-project config files (.sccconfig).
+
+  The complete upstream changelog lives at
+  https://github.com/boyter/scc/releases

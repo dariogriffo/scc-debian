@@ -1,0 +1,62 @@
+#!/usr/bin/make -f
+# Repackage upstream's static release build for the host architecture.
+# Nothing is compiled: the binary comes from scc_Linux_<arch>.tar.gz of the
+# release named in debian/changelog. Upstream ships no completion files, so
+# they are generated with `scc completion <shell>` from the build
+# architecture's binary (the host one may not run here when cross-building).
+
+include /usr/share/dpkg/architecture.mk
+
+SCC_VERSION := $(shell dpkg-parsechangelog -S Version | sed 's/[-~].*//')
+
+UP_amd64 := x86_64
+UP_arm64 := arm64
+UP_i386  := i386
+UP_HOST  := $(UP_$(DEB_HOST_ARCH))
+UP_BUILD := $(UP_$(DEB_BUILD_ARCH))
+URL      := https://github.com/boyter/scc/releases/download/v$(SCC_VERSION)
+PKG      := debian/scc
+
+%:
+	dh $@
+
+override_dh_auto_configure:
+
+override_dh_auto_build:
+	@if [ -z "$(UP_HOST)" ]; then \
+		echo "Unsupported architecture $(DEB_HOST_ARCH): scc-debian ships amd64, arm64 and i386" >&2; \
+		exit 1; \
+	fi
+	@if [ -z "$(UP_BUILD)" ]; then \
+		echo "Can't generate completions on build architecture $(DEB_BUILD_ARCH)" >&2; \
+		exit 1; \
+	fi
+	mkdir -p scc-linux-host scc-linux-build completions
+	wget -q "$(URL)/scc_Linux_$(UP_HOST).tar.gz" -O scc-linux-host.tar.gz
+	tar -xzf scc-linux-host.tar.gz -C scc-linux-host
+	test -f scc-linux-host/scc || { echo "Unexpected tarball layout: scc not found" >&2; exit 1; }
+	wget -q "$(URL)/scc_Linux_$(UP_BUILD).tar.gz" -O scc-linux-build.tar.gz
+	tar -xzf scc-linux-build.tar.gz -C scc-linux-build
+	scc-linux-build/scc completion bash > completions/scc
+	scc-linux-build/scc completion fish > completions/scc.fish
+	scc-linux-build/scc completion zsh > completions/_scc
+	grep -q '^#compdef scc' completions/_scc
+
+override_dh_auto_install:
+	install -D -m 755 scc-linux-host/scc $(PKG)/usr/bin/scc
+	install -D -m 644 completions/scc $(PKG)/usr/share/bash-completion/completions/scc
+	install -D -m 644 completions/scc.fish $(PKG)/usr/share/fish/vendor_completions.d/scc.fish
+	install -D -m 644 completions/_scc $(PKG)/usr/share/zsh/vendor-completions/_scc
+
+override_dh_auto_test:
+
+# Upstream's static Go build is shipped as-is (stripped already; dh_dwz
+# aborts on Go binaries, trap 2). No shared libraries, so no shlibs Depends.
+override_dh_strip:
+
+override_dh_dwz:
+
+override_dh_shlibdeps:
+
+override_dh_auto_clean:
+	rm -rf scc-linux-host scc-linux-build completions scc-linux-host.tar.gz scc-linux-build.tar.gz
